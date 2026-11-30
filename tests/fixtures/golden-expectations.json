@@ -1,0 +1,26 @@
+{
+  "normal-english.pdf": {
+    "pages": 2,
+    "chapters": [
+      "CHAPTER 1: THE PRINCIPLE OF MINIMAL ACTION",
+      "CHAPTER 2: CONTINUOUS SYMMETRIES AND CONSERVATION"
+    ]
+  },
+  "twocolumn-academic.pdf": {
+    "pages": 1,
+    "twoColumn": true,
+    "orderedSequence": [
+      "ABSTRACT:",
+      "Left column concludes before right starts.",
+      "2. EXPERIMENTAL RESULTS",
+      "Right column finishes the discussion."
+    ]
+  },
+  "bengali-chapters.pdf": {
+    "pages": 2,
+    "chapters": [
+      "অধ্যায় ১: ন্যূনতম ক্রিয়ার নীতি",
+      "অধ্যায় ২: শক্তির সংরক্ষণশীলতা"
+    ]
+  }
+}

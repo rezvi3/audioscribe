@@ -1,0 +1,61 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Title (Localized Neural Speech Synthesis) /Author (AudioScribe Fixture) >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 898 >>
+stream
+BT
+/F1 14 Tf
+1 0 0 1 90 750 Tm (Localized Neural Speech Synthesis on Edge Processors) Tj
+/F1 10 Tf
+1 0 0 1 60 724 Tm (ABSTRACT: We evaluate quantized neural text-to-speech inference on consumer CPUs.) Tj
+/F1 11 Tf
+1 0 0 1 48 680 Tm (1. INTRODUCTION) Tj
+/F1 11 Tf
+1 0 0 1 48 660 Tm (On-device synthesis eliminates network) Tj
+/F1 11 Tf
+1 0 0 1 48 642 Tm (round-trip latency and preserves full) Tj
+/F1 11 Tf
+1 0 0 1 48 624 Tm (reader privacy across offline sessions.) Tj
+/F1 11 Tf
+1 0 0 1 48 606 Tm (Left column concludes before right starts.) Tj
+/F1 11 Tf
+1 0 0 1 322 680 Tm (2. EXPERIMENTAL RESULTS) Tj
+/F1 11 Tf
+1 0 0 1 322 660 Tm (Quantized INT8 acoustic models achieve) Tj
+/F1 11 Tf
+1 0 0 1 322 642 Tm (real-time factors below unity on modern) Tj
+/F1 11 Tf
+1 0 0 1 322 624 Tm (mobile and laptop WebAssembly runtimes.) Tj
+/F1 11 Tf
+1 0 0 1 322 606 Tm (Right column finishes the discussion.) Tj
+ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000185 00000 n 
+0000000279 00000 n 
+0000000405 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R /Info 4 0 R >>
+startxref
+1354
+%%EOF
