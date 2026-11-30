@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Navigation, NavTab } from './components/Navigation';
+import { AmbientField } from './components/AmbientField';
+import { MiniPlayerDock } from './components/MiniPlayerDock';
 import { ImportModal, ImportSubmission } from './features/import/ImportModal';
 import { LibraryView } from './features/library/LibraryView';
 import { PrepView } from './features/prep/PrepView';
 import { ProcessingView } from './features/processing/ProcessingView';
 import { PlayerView } from './features/player/PlayerView';
 import { ModelsView } from './features/models/ModelsView';
-import { Book, PipelineJob } from './core/types';
+import { Book, PipelineJob, SynthesisPlaybackMode } from './core/types';
 import { storage } from './core/storage';
 import { pipelineOrchestrator } from './core/pipeline';
 import { workerClient } from './workers/workerClient';
@@ -54,6 +56,14 @@ export const App: React.FC = () => {
   const [books, setBooks] = useState<Book[]>([]);
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
   const [activeJob, setActiveJob] = useState<PipelineJob | null>(null);
+  const [isAudioPlaying, setIsAudioPlaying] = useState(false);
+  const [synthesisMode, setSynthesisMode] = useState<SynthesisPlaybackMode>('full');
+
+  const switchTabSmoothly = (next: NavTab) => {
+    if (next === activeTab) return;
+    setActiveTab(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const refreshBooks = async () => {
     const list = await storage.listBooks();
@@ -67,6 +77,10 @@ export const App: React.FC = () => {
   useEffect(() => {
     attachNativeAudioSession(playerController);
     void refreshBooks();
+
+    const unsubPlayer = playerController.subscribe(snap => {
+      setIsAudioPlaying(snap.isPlaying);
+    });
 
     const unsubJob = workerClient.onJobUpdate((job, book) => {
       setActiveJob(job);
@@ -89,6 +103,7 @@ export const App: React.FC = () => {
     });
 
     return () => {
+      unsubPlayer();
       unsubJob();
       unsubChunk();
     };
@@ -96,8 +111,6 @@ export const App: React.FC = () => {
 
   const handleImportSubmit = async (sub: ImportSubmission) => {
     const bookId = `book-${Date.now()}`;
-    // Prepare (PDF extraction + layout + OCR + chapter/math chunking) on main thread where DOM Canvas is available,
-    // then hand off heavy neural TTS synthesis to the dedicated background Web Worker!
     const { book, job } = await pipelineOrchestrator.prepareBook(bookId, {
       title: sub.title,
       author: sub.author,
@@ -113,15 +126,24 @@ export const App: React.FC = () => {
 
     setSelectedBook(book);
     setActiveJob(job);
+    setSynthesisMode(sub.synthesisMode);
     await refreshBooks();
 
     if (sub.inspectFirst) {
-      setActiveTab('prep');
+      switchTabSmoothly('prep');
     } else {
-      setActiveTab('processing');
-      void workerClient.runJob(job.id).catch(err => {
-        console.error('[App] Synthesis job failed:', err);
-      });
+      switchTabSmoothly('processing');
+      void workerClient
+        .runJob(job.id)
+        .then(completedBook => {
+          if (sub.synthesisMode === 'full' && completedBook.isFullyGenerated) {
+            setSelectedBook(completedBook);
+            void playerController.loadBook(completedBook, false);
+          }
+        })
+        .catch(err => {
+          console.error('[App] Synthesis job failed:', err);
+        });
     }
   };
 
@@ -138,17 +160,20 @@ export const App: React.FC = () => {
       mathMode: 'natural',
       englishVoiceId: 'af_heart',
       bengaliVoiceId: 'bn_mms',
-      inspectFirst: false
+      inspectFirst: false,
+      synthesisMode
     });
   };
 
   const handleStartOrResumeSynthesis = async (book: Book, existingJob?: PipelineJob) => {
     const job =
-      existingJob || (await storage.getLatestJobForBook(book.id)) || pipelineOrchestrator.createJob(book.id);
+      existingJob ||
+      (await storage.getLatestJobForBook(book.id)) ||
+      pipelineOrchestrator.createJob(book.id);
     await storage.saveJob(job);
     setSelectedBook(book);
     setActiveJob(job);
-    setActiveTab('processing');
+    switchTabSmoothly('processing');
     void workerClient.runJob(job.id).catch(err => {
       console.error('[App] Resume job failed:', err);
     });
@@ -165,64 +190,81 @@ export const App: React.FC = () => {
     await refreshBooks();
   };
 
+  const isEnergized = isAudioPlaying || activeJob?.status === 'running';
+
   return (
-    <div className="min-h-screen bg-paper-50 text-ink-900 flex flex-col md:flex-row">
+    <div className="relative min-h-screen flex flex-col md:flex-row">
+      <AmbientField isEnergized={isEnergized} />
+
       <Navigation
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={switchTabSmoothly}
         onOpenImport={() => setImportOpen(true)}
         hasActiveJob={activeJob?.status === 'running'}
         hasPlayableBook={Boolean(selectedBook?.isReadyForPlayback)}
       />
 
-      <main className="flex-1 md:pl-64 px-4 sm:px-8 py-6 sm:py-10 pb-24 md:pb-12">
-        {activeTab === 'library' && (
-          <LibraryView
-            books={books}
-            onOpenImport={() => setImportOpen(true)}
-            onListenBook={book => {
-              setSelectedBook(book);
-              setActiveTab('player');
-            }}
-            onPrepBook={book => {
-              setSelectedBook(book);
-              setActiveTab('prep');
-            }}
-            onResumeBook={book => void handleStartOrResumeSynthesis(book)}
-            onDeleteBook={id => void handleDeleteBook(id)}
-            onLaunchDemo={preset => void handleLaunchDemo(preset)}
-          />
-        )}
+      <main className="relative z-10 flex-1 md:pl-64 px-4 sm:px-8 py-6 sm:py-10 pb-32 md:pb-24">
+        <div key={activeTab} className="animate-view-enter">
+          {activeTab === 'library' && (
+            <LibraryView
+              books={books}
+              synthesisMode={synthesisMode}
+              onChangeSynthesisMode={setSynthesisMode}
+              onOpenImport={() => setImportOpen(true)}
+              onListenBook={book => {
+                setSelectedBook(book);
+                void playerController.loadBook(book, false);
+                switchTabSmoothly('player');
+              }}
+              onPrepBook={book => {
+                setSelectedBook(book);
+                switchTabSmoothly('prep');
+              }}
+              onResumeBook={book => void handleStartOrResumeSynthesis(book)}
+              onDeleteBook={id => void handleDeleteBook(id)}
+              onLaunchDemo={preset => void handleLaunchDemo(preset)}
+            />
+          )}
 
-        {activeTab === 'prep' && (
-          <PrepView
-            book={selectedBook}
-            onBookUpdated={updated => {
-              setSelectedBook(updated);
-              void refreshBooks();
-            }}
-            onStartSynthesis={book => void handleStartOrResumeSynthesis(book)}
-          />
-        )}
+          {activeTab === 'prep' && (
+            <PrepView
+              book={selectedBook}
+              onBookUpdated={updated => {
+                setSelectedBook(updated);
+                void refreshBooks();
+              }}
+              onStartSynthesis={book => void handleStartOrResumeSynthesis(book)}
+            />
+          )}
 
-        {activeTab === 'processing' && (
-          <ProcessingView
-            job={activeJob}
-            book={selectedBook}
-            onPause={jobId => void workerClient.pauseJob(jobId)}
-            onResume={(job, book) => void handleStartOrResumeSynthesis(book, job)}
-            onCancel={jobId => void workerClient.cancelJob(jobId)}
-            onOpenPlayer={book => {
-              setSelectedBook(book);
-              setActiveTab('player');
-            }}
-          />
-        )}
+          {activeTab === 'processing' && (
+            <ProcessingView
+              job={activeJob}
+              book={selectedBook}
+              synthesisMode={synthesisMode}
+              onChangeSynthesisMode={setSynthesisMode}
+              onPause={jobId => void workerClient.pauseJob(jobId)}
+              onResume={(job, book) => void handleStartOrResumeSynthesis(book, job)}
+              onCancel={jobId => void workerClient.cancelJob(jobId)}
+              onOpenPlayer={book => {
+                setSelectedBook(book);
+                void playerController.loadBook(book, false);
+                switchTabSmoothly('player');
+              }}
+            />
+          )}
 
-        {activeTab === 'player' && <PlayerView book={selectedBook} />}
+          {activeTab === 'player' && <PlayerView book={selectedBook} />}
 
-        {activeTab === 'models' && <ModelsView />}
+          {activeTab === 'models' && <ModelsView />}
+        </div>
       </main>
+
+      <MiniPlayerDock
+        visible={activeTab !== 'player'}
+        onExpandPlayer={() => switchTabSmoothly('player')}
+      />
 
       <ImportModal
         isOpen={importOpen}

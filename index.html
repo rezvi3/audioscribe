@@ -1,13 +1,52 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#161412" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#0C0B0A" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#FAF6EE" media="(prefers-color-scheme: light)" />
+    <meta
+      name="description"
+      content="AudioScribe — Turn English, বাংলা, and bilingual textbooks, equations, and papers into expressive neural audiobooks (M4B & MP3) 100% locally on your device."
+    />
+
+    <!-- Open Graph / Social Cards -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://rezvi3.github.io/audioscribe/" />
+    <meta property="og:title" content="AudioScribe — Local Bilingual Neural Audiobook Studio" />
+    <meta
+      property="og:description"
+      content="On-device Kokoro-82M (English) + Meta MMS-TTS (বাংলা) audiobook synthesis with math verbalization and chaptered M4B & MP3 mastering."
+    />
+    <meta property="og:image" content="https://rezvi3.github.io/audioscribe/assets/canva-showcase.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="AudioScribe — Local Bilingual Neural Audiobook Studio" />
+    <meta name="twitter:image" content="https://rezvi3.github.io/audioscribe/assets/canva-showcase.png" />
+
     <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
     <title>AudioScribe — Local Neural Audiobook Studio</title>
+
+    <!-- Editorial & Bengali Typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:opsz,wght@14..32,300..800&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Noto+Serif+Bengali:wght@400;600;700&display=swap"
+    />
+
+    <!-- Zero-flash theme bootstrap -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('audioscribe-theme');
+          var theme = saved === 'light' || saved === 'dark' ? saved : 'dark';
+          document.documentElement.setAttribute('data-theme', theme);
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-paper-50 text-ink-900 antialiased selection:bg-amber-600/20">
+  <body class="antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

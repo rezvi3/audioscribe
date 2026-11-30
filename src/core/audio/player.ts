@@ -1,18 +1,22 @@
 /**
- * Progressive Audiobook Player Controller
- * - Streams synthesized SpeechChunks sequentially from IndexedDB/Storage
- * - Supports live progressive updates (when new chunks finish synthesizing while listening)
- * - Preloads next chunk Blob URL for gapless transitions
- * - Syncs with Web MediaSession API + Native Android Foreground AudioSession plugin
- * - Supports playback rates (0.75x–2.0x), chapter jumps, +-15s seek, sleep timer, and bookmarks
+ * Continuous Master + Progressive Audiobook Player Controller
+ * - Continuous Master Mode (when `book.isFullyGenerated` is true):
+ *   Concatenates all synthesized chunks into ONE gapless continuous 24 kHz WAV stream
+ *   with an exact per-chunk timestamp map (`masterRanges`). Eliminates all inter-chunk
+ *   `HTMLAudioElement.src` reloads so playback NEVER stalls or buffers mid-book, even in
+ *   background mobile tabs or at 2.0x speed!
+ * - Progressive Stream Mode (while `book` is still synthesizing):
+ *   Streams ready chunks sequentially and auto-resumes if waiting on live synthesis.
  */
 
 import { Book, Chapter, SpeechChunk } from '../types';
 import { storage } from '../storage';
+import { UNIFIED_SAMPLE_RATE, decodeWav, encodeWav, resampleLinearOrCubic } from './wav';
 
 export interface PlayerSnapshot {
   book: Book | null;
   isPlaying: boolean;
+  isContinuousMaster: boolean;
   chunkIndex: number;
   currentChunk: SpeechChunk | null;
   currentChapter: Chapter | null;
@@ -35,12 +39,22 @@ export interface NativeMediaBridge {
   stopSession(): Promise<void>;
 }
 
+interface ChunkRange {
+  chunkIndex: number;
+  startSec: number;
+  endSec: number;
+}
+
 export class AudioPlayerController {
   private book: Book | null = null;
   private audio: HTMLAudioElement | null = null;
   private activeBlobUrl: string | null = null;
   private preloadedChunkIndex: number | null = null;
   private preloadedBlobUrl: string | null = null;
+
+  private isContinuousMaster = false;
+  private masterRanges: ChunkRange[] = [];
+  private masterTotalSec = 0;
 
   private chunkIndex = 0;
   private chunkOffsetSec = 0;
@@ -54,6 +68,10 @@ export class AudioPlayerController {
   private listeners = new Set<PlayerListener>();
   private nativeBridge: NativeMediaBridge | null = null;
 
+  private audioCtx: AudioContext | null = null;
+  private analyser: AnalyserNode | null = null;
+  private sourceConnected = false;
+
   constructor() {
     if (typeof Audio !== 'undefined') {
       this.audio = new Audio();
@@ -61,15 +79,37 @@ export class AudioPlayerController {
 
       this.audio.addEventListener('timeupdate', () => {
         if (!this.audio) return;
-        this.chunkOffsetSec = this.audio.currentTime || 0;
-        this.chunkDurationSec = Number.isFinite(this.audio.duration)
-          ? this.audio.duration
-          : (this.getCurrentChunk()?.durationMs || 0) / 1000;
+        const t = this.audio.currentTime || 0;
+        if (this.isContinuousMaster && this.masterRanges.length > 0) {
+          this.chunkOffsetSec = t;
+          this.chunkDurationSec = Number.isFinite(this.audio.duration)
+            ? this.audio.duration
+            : this.masterTotalSec;
+          const prevChunkIdx = this.chunkIndex;
+          const found = this.findMasterChunkAt(t);
+          if (found !== prevChunkIdx) {
+            this.chunkIndex = found;
+            this.syncMediaSession();
+          }
+        } else {
+          this.chunkOffsetSec = t;
+          this.chunkDurationSec = Number.isFinite(this.audio.duration)
+            ? this.audio.duration
+            : (this.getCurrentChunk()?.durationMs || 0) / 1000;
+        }
         this.emit();
       });
 
       this.audio.addEventListener('ended', () => {
-        void this.handleChunkEnded();
+        if (this.isContinuousMaster) {
+          this.isPlaying = false;
+          this.chunkOffsetSec = 0;
+          void this.persistProgress();
+          this.syncMediaSession();
+          this.emit();
+        } else {
+          void this.handleChunkEnded();
+        }
       });
 
       this.audio.addEventListener('play', () => {
@@ -91,6 +131,16 @@ export class AudioPlayerController {
     this.registerMediaSessionHandlers();
   }
 
+  private findMasterChunkAt(timeSec: number): number {
+    for (let i = 0; i < this.masterRanges.length; i++) {
+      const r = this.masterRanges[i];
+      if (timeSec >= r.startSec && timeSec < r.endSec) {
+        return r.chunkIndex;
+      }
+    }
+    return this.masterRanges[this.masterRanges.length - 1]?.chunkIndex ?? 0;
+  }
+
   setNativeBridge(bridge: NativeMediaBridge): void {
     this.nativeBridge = bridge;
   }
@@ -105,6 +155,7 @@ export class AudioPlayerController {
     return {
       book: this.book,
       isPlaying: this.isPlaying,
+      isContinuousMaster: this.isContinuousMaster,
       chunkIndex: this.chunkIndex,
       currentChunk: this.getCurrentChunk(),
       currentChapter: this.getCurrentChapter(),
@@ -147,11 +198,6 @@ export class AudioPlayerController {
     }
   }
 
-  /**
-   * Called when background synthesis updates the book with newly ready chunks.
-   * If the player had reached the end of synthesized chunks and was waiting,
-   * playback resumes automatically!
-   */
   async updateLiveBook(updated: Book): Promise<void> {
     if (!this.book || this.book.id !== updated.id) return;
     this.book = updated;
@@ -161,7 +207,10 @@ export class AudioPlayerController {
         this.waitingForSynthesis = false;
         await this.loadChunkAudio(this.chunkIndex, 0, true);
       }
-    } else {
+    } else if (!this.isContinuousMaster && updated.isFullyGenerated && !this.isPlaying) {
+      // Upgrade seamlessly to single continuous master once compilation finishes
+      await this.tryBuildContinuousMaster(updated, this.chunkIndex, 0, false);
+    } else if (!this.isContinuousMaster) {
       void this.preloadNextChunk();
     }
     this.emit();
@@ -171,21 +220,114 @@ export class AudioPlayerController {
     this.pause();
     this.cleanupUrls();
     this.book = book;
+    this.isContinuousMaster = false;
+    this.masterRanges = [];
+    this.masterTotalSec = 0;
 
     const saved = await storage.getProgress(book.id);
+    let targetChunk = 0;
+    let targetOffset = 0;
     if (saved && saved.chunkIndex >= 0 && saved.chunkIndex < book.chunks.length) {
-      this.chunkIndex = saved.chunkIndex;
-      this.chunkOffsetSec = saved.offsetSec;
+      targetChunk = saved.chunkIndex;
+      targetOffset = saved.offsetSec;
       this.setPlaybackRate(saved.playbackRate || 1.0);
     } else {
       const firstReady = book.chunks.findIndex(c => c.status === 'ready');
-      this.chunkIndex = firstReady >= 0 ? firstReady : 0;
-      this.chunkOffsetSec = 0;
+      targetChunk = firstReady >= 0 ? firstReady : 0;
     }
 
-    await this.loadChunkAudio(this.chunkIndex, this.chunkOffsetSec, autoPlay);
+    if (book.isFullyGenerated && this.audio && typeof URL.createObjectURL === 'function') {
+      const built = await this.tryBuildContinuousMaster(book, targetChunk, targetOffset, autoPlay);
+      if (built) {
+        this.syncMediaSession();
+        this.emit();
+        return;
+      }
+    }
+
+    await this.loadChunkAudio(targetChunk, targetOffset, autoPlay);
     this.syncMediaSession();
     this.emit();
+  }
+
+  /**
+   * Builds a single uninterrupted 24 kHz WAV stream across all chunks so full-compiled
+   * audiobooks play start-to-finish with zero mid-book reloads or gaps.
+   */
+  private async tryBuildContinuousMaster(
+    book: Book,
+    initialChunkIdx: number,
+    initialWithinChunkSec: number,
+    playImmediately: boolean
+  ): Promise<boolean> {
+    if (!this.audio || typeof URL.createObjectURL !== 'function') return false;
+    const ready = book.chunks
+      .filter(c => c.status === 'ready')
+      .sort((a, b) => a.index - b.index);
+    if (ready.length === 0) return false;
+
+    const decodedParts: Float32Array[] = [];
+    const ranges: ChunkRange[] = [];
+    let cumulativeSamples = 0;
+
+    for (const chunk of ready) {
+      const wavBuf = await storage.getAudioChunk(chunk.audioKey);
+      if (!wavBuf) return false;
+      try {
+        const dec = decodeWav(wavBuf);
+        const samples = resampleLinearOrCubic(dec.samples, dec.sampleRate, UNIFIED_SAMPLE_RATE);
+        const startSec = cumulativeSamples / UNIFIED_SAMPLE_RATE;
+        cumulativeSamples += samples.length;
+        const endSec = cumulativeSamples / UNIFIED_SAMPLE_RATE;
+        decodedParts.push(samples);
+        ranges.push({ chunkIndex: chunk.index, startSec, endSec });
+      } catch {
+        return false;
+      }
+    }
+
+    if (cumulativeSamples === 0) return false;
+
+    const merged = new Float32Array(cumulativeSamples);
+    let offset = 0;
+    for (const part of decodedParts) {
+      merged.set(part, offset);
+      offset += part.length;
+    }
+
+    const masterWav = encodeWav(merged, UNIFIED_SAMPLE_RATE);
+    if (this.activeBlobUrl) URL.revokeObjectURL(this.activeBlobUrl);
+    this.activeBlobUrl = URL.createObjectURL(new Blob([masterWav], { type: 'audio/wav' }));
+
+    this.isContinuousMaster = true;
+    this.masterRanges = ranges;
+    this.masterTotalSec = cumulativeSamples / UNIFIED_SAMPLE_RATE;
+    this.chunkIndex = initialChunkIdx;
+    this.chunkDurationSec = this.masterTotalSec;
+
+    const startRange = ranges.find(r => r.chunkIndex === initialChunkIdx) || ranges[0];
+    const startSec = Math.min(
+      this.masterTotalSec,
+      startRange.startSec + Math.max(0, initialWithinChunkSec)
+    );
+    this.chunkOffsetSec = startSec;
+
+    this.audio.src = this.activeBlobUrl;
+    this.audio.playbackRate = this.playbackRate;
+    if (startSec > 0) {
+      this.audio.currentTime = startSec;
+    }
+
+    if (playImmediately) {
+      this.ensureAudioGraph();
+      if (this.audioCtx && this.audioCtx.state === 'suspended') {
+        await this.audioCtx.resume().catch(() => {});
+      }
+      await this.audio.play().catch(() => {});
+      this.isPlaying = true;
+    }
+
+    return true;
   }
 
   private async loadChunkAudio(index: number, offsetSec = 0, playImmediately = false): Promise<boolean> {
@@ -232,6 +374,7 @@ export class AudioPlayerController {
     }
 
     if (playImmediately) {
+      this.ensureAudioGraph();
       try {
         await this.audio.play();
         this.isPlaying = true;
@@ -248,7 +391,7 @@ export class AudioPlayerController {
   }
 
   private async preloadNextChunk(): Promise<void> {
-    if (!this.book || typeof URL.createObjectURL !== 'function') return;
+    if (this.isContinuousMaster || !this.book || typeof URL.createObjectURL !== 'function') return;
     const nextIdx = this.chunkIndex + 1;
     if (this.preloadedChunkIndex === nextIdx) return;
     const nextChunk = this.book.chunks[nextIdx];
@@ -291,6 +434,10 @@ export class AudioPlayerController {
 
   async play(): Promise<void> {
     if (!this.book) return;
+    this.ensureAudioGraph();
+    if (this.audioCtx && this.audioCtx.state === 'suspended') {
+      await this.audioCtx.resume().catch(() => {});
+    }
     if (this.audio && this.audio.src) {
       this.audio.playbackRate = this.playbackRate;
       await this.audio.play().catch(() => {});
@@ -300,6 +447,36 @@ export class AudioPlayerController {
     }
     this.syncMediaSession();
     this.emit();
+  }
+
+  private ensureAudioGraph(): void {
+    if (this.sourceConnected || !this.audio || typeof window === 'undefined') return;
+    const Ctx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    try {
+      this.audioCtx = new Ctx();
+      this.analyser = this.audioCtx.createAnalyser();
+      this.analyser.fftSize = 128;
+      this.analyser.smoothingTimeConstant = 0.78;
+      const src = this.audioCtx.createMediaElementSource(this.audio);
+      src.connect(this.analyser);
+      this.analyser.connect(this.audioCtx.destination);
+      this.sourceConnected = true;
+    } catch {
+      // Ignore if MediaElementSource restricted
+    }
+  }
+
+  readFrequencyData(target: Uint8Array): boolean {
+    if (!this.analyser || !this.isPlaying) return false;
+    try {
+      this.analyser.getByteFrequencyData(target as Uint8Array<ArrayBuffer>);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   pause(): void {
@@ -321,10 +498,23 @@ export class AudioPlayerController {
     }
   }
 
-  async jumpToChunk(index: number, offsetSec = 0): Promise<void> {
+  async jumpToChunk(index: number, withinChunkOffsetSec = 0): Promise<void> {
     if (!this.book) return;
     const clamped = Math.max(0, Math.min(this.book.chunks.length - 1, index));
-    await this.loadChunkAudio(clamped, offsetSec, this.isPlaying);
+    if (this.isContinuousMaster && this.audio) {
+      const range = this.masterRanges.find(r => r.chunkIndex === clamped);
+      if (range) {
+        this.chunkIndex = clamped;
+        const target = Math.min(this.masterTotalSec, range.startSec + Math.max(0, withinChunkOffsetSec));
+        this.audio.currentTime = target;
+        this.chunkOffsetSec = target;
+        void this.persistProgress();
+        this.syncMediaSession();
+        this.emit();
+        return;
+      }
+    }
+    await this.loadChunkAudio(clamped, withinChunkOffsetSec, this.isPlaying);
   }
 
   async jumpToChapter(chapterIndex: number): Promise<void> {
@@ -343,19 +533,26 @@ export class AudioPlayerController {
 
   async prevChunk(): Promise<void> {
     if (!this.book) return;
-    if (this.chunkOffsetSec > 3 && this.audio) {
+    if (this.chunkIndex > 0) {
+      await this.jumpToChunk(this.chunkIndex - 1, 0);
+    } else if (this.audio) {
       this.audio.currentTime = 0;
       this.chunkOffsetSec = 0;
       this.emit();
-      return;
-    }
-    if (this.chunkIndex > 0) {
-      await this.jumpToChunk(this.chunkIndex - 1, 0);
     }
   }
 
   async seekRelative(deltaSec: number): Promise<void> {
     if (!this.book) return;
+    if (this.isContinuousMaster && this.audio) {
+      const next = Math.max(0, Math.min(this.masterTotalSec, (this.audio.currentTime || 0) + deltaSec));
+      this.audio.currentTime = next;
+      this.chunkOffsetSec = next;
+      this.chunkIndex = this.findMasterChunkAt(next);
+      this.emit();
+      return;
+    }
+
     const target = this.chunkOffsetSec + deltaSec;
     if (target >= 0 && target <= this.chunkDurationSec) {
       this.chunkOffsetSec = target;
@@ -407,10 +604,15 @@ export class AudioPlayerController {
 
   private async persistProgress(): Promise<void> {
     if (!this.book) return;
+    let withinChunkOffset = this.chunkOffsetSec;
+    if (this.isContinuousMaster) {
+      const r = this.masterRanges.find(x => x.chunkIndex === this.chunkIndex);
+      if (r) withinChunkOffset = Math.max(0, this.chunkOffsetSec - r.startSec);
+    }
     await storage.saveProgress({
       bookId: this.book.id,
       chunkIndex: this.chunkIndex,
-      offsetSec: this.chunkOffsetSec,
+      offsetSec: withinChunkOffset,
       playbackRate: this.playbackRate,
       updatedAt: Date.now()
     });
@@ -447,21 +649,12 @@ export class AudioPlayerController {
     }
 
     if (this.nativeBridge) {
-      if (this.isPlaying) {
-        void this.nativeBridge.updateSession({
-          title: this.book.title,
-          chapter: chapter?.title || 'Playing',
-          author: this.book.author || 'AudioScribe',
-          isPlaying: true
-        });
-      } else {
-        void this.nativeBridge.updateSession({
-          title: this.book.title,
-          chapter: chapter?.title || 'Paused',
-          author: this.book.author || 'AudioScribe',
-          isPlaying: false
-        });
-      }
+      void this.nativeBridge.updateSession({
+        title: this.book.title,
+        chapter: chapter?.title || (this.isPlaying ? 'Playing' : 'Paused'),
+        author: this.book.author || 'AudioScribe',
+        isPlaying: this.isPlaying
+      });
     }
   }
 

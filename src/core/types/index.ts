@@ -14,6 +14,7 @@ export type DocumentCategory =
 export type LanguageCode = 'en' | 'bn';
 export type LanguageMode = 'auto' | 'en' | 'bn';
 export type MathReadingMode = 'natural' | 'symbolic';
+export type SynthesisPlaybackMode = 'full' | 'progressive';
 
 export type JobStatus =
   | 'idle'

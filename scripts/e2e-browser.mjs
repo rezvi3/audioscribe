@@ -34,6 +34,8 @@ const MIME_MAP = {
   '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
   '.wasm': 'application/wasm',
   '.bin': 'application/octet-stream',
   '.onnx': 'application/octet-stream'
@@ -169,9 +171,14 @@ async function runBrowserE2E() {
     );
     console.log('[E2E] 4/5 Full bilingual neural synthesis reached 100% in Web Worker.');
 
-    // Navigate to Player & Export
+    // Navigate to Continuous Master Player & Export
     await page.click('[data-testid="open-player-from-pipeline-btn"]');
     await page.waitForSelector('[data-testid="export-m4b-btn"]', { timeout: 10_000 });
+    await page.waitForFunction(
+      () => document.body.innerText.includes('Continuous Master (Zero Buffering)'),
+      null,
+      { timeout: 10_000 }
+    );
 
     // Trigger M4B download and inspect with ffprobe
     const [m4bDownload] = await Promise.all([

@@ -11,7 +11,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icons/icon.svg', 'wasm/**/*', 'voices/**/*'],
+      includeAssets: ['icons/icon.svg', 'assets/**/*', 'wasm/**/*', 'voices/**/*'],
       manifest: {
         name: 'AudioScribe — Local Neural Audiobook Studio',
         short_name: 'AudioScribe',
@@ -32,7 +32,7 @@ export default defineConfig({
       },
       workbox: {
         maximumFileSizeToCacheInBytes: 45 * 1024 * 1024,
-        globPatterns: ['**/*.{js,css,html,svg,wasm,mjs,bin}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,wasm,mjs,bin}'],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/(huggingface\.co|cdn-lfs[^/]*\.hf\.co)\/.*/i,
