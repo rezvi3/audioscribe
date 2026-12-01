@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Navigation, NavTab } from './components/Navigation';
-import { AmbientField } from './components/AmbientField';
 import { MiniPlayerDock } from './components/MiniPlayerDock';
+import { VoiceSetupModal } from './components/VoiceSetupModal';
 import { ImportModal, ImportSubmission } from './features/import/ImportModal';
 import { LibraryView } from './features/library/LibraryView';
 import { PrepView } from './features/prep/PrepView';
 import { ProcessingView } from './features/processing/ProcessingView';
 import { PlayerView } from './features/player/PlayerView';
 import { ModelsView } from './features/models/ModelsView';
-import { Book, PipelineJob, SynthesisPlaybackMode } from './core/types';
+import { Book, ModelStatus, PipelineJob, SynthesisPlaybackMode } from './core/types';
 import { storage } from './core/storage';
 import { pipelineOrchestrator } from './core/pipeline';
 import { workerClient } from './workers/workerClient';
@@ -20,8 +20,8 @@ const DEMO_PRESETS: Record<
   { title: string; author: string; lang: 'en' | 'bn' | 'auto'; text: string }
 > = {
   en: {
-    title: 'Action Principles & Relativistic Symmetry',
-    author: 'AudioScribe Physics Reader',
+    title: 'Action Principles & Relativity',
+    author: 'Physics Reader',
     lang: 'en',
     text: `CHAPTER 1: STATIONARY ACTION
 In classical and quantum mechanics, physical trajectories render the action functional stationary. Einstein demonstrated mass-energy equivalence via E = mc^2.
@@ -31,7 +31,7 @@ Prof. Emmy Noether proved that continuous time translation symmetry guarantees c
   },
   bn: {
     title: 'চিরায়ত বলবিদ্যা ও সংরক্ষণ সূত্র',
-    author: 'অডিওস্ক্রাইব বাংলা সংস্করণ',
+    author: 'বাংলা সংস্করণ',
     lang: 'bn',
     text: `অধ্যায় ১: ন্যূনতম ক্রিয়ার নীতি
 পদার্থবিজ্ঞানে প্রতিটি গতিশীল কণা এমন পথ অনুসরণ করে যেখানে ক্রিয়ার মান ন্যূনতম থাকে। ১৯০৫ সালে আইনস্টাইন আপেক্ষিকতার তত্ত্ব প্রদান করেন।
@@ -40,8 +40,8 @@ Prof. Emmy Noether proved that continuous time translation symmetry guarantees c
 সময়ের সাপেক্ষে প্রতিসাম্য থাকলে মোট শক্তি সংরক্ষিত থাকে।`
   },
   bilingual: {
-    title: 'Electrodynamics Bilingual Viva Guide',
-    author: 'PHY-302 Study Companion',
+    title: 'Electrodynamics Bilingual Guide',
+    author: 'Study Companion',
     lang: 'auto',
     text: `CHAPTER 1: FARADAY LAW OF INDUCTION
 A time-varying magnetic flux induces an electromotive force across any closed conducting loop.
@@ -53,16 +53,17 @@ A time-varying magnetic flux induces an electromotive force across any closed co
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTab>('library');
   const [importOpen, setImportOpen] = useState(false);
+  const [voiceSetupOpen, setVoiceSetupOpen] = useState(false);
   const [books, setBooks] = useState<Book[]>([]);
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
   const [activeJob, setActiveJob] = useState<PipelineJob | null>(null);
-  const [isAudioPlaying, setIsAudioPlaying] = useState(false);
   const [synthesisMode, setSynthesisMode] = useState<SynthesisPlaybackMode>('full');
+  const [modelStatuses, setModelStatuses] = useState<Record<string, ModelStatus>>({});
 
-  const switchTabSmoothly = (next: NavTab) => {
+  const switchTab = (next: NavTab) => {
     if (next === activeTab) return;
     setActiveTab(next);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0 });
   };
 
   const refreshBooks = async () => {
@@ -74,12 +75,42 @@ export const App: React.FC = () => {
     }
   };
 
+  const refreshModelStatuses = async () => {
+    try {
+      const list = await workerClient.getModelStatuses();
+      const map: Record<string, ModelStatus> = {};
+      for (const s of list) map[s.modelId] = s;
+      setModelStatuses(map);
+
+      // Prompt once per session on fresh devices where neither voice pack is installed yet
+      const anyReady = list.some(s => s.state === 'ready');
+      const isAutomatedWebDriver = typeof navigator !== 'undefined' && navigator.webdriver === true;
+      const alreadyPrompted = sessionStorage.getItem('audioscribe-voice-prompted') === '1';
+      if (!anyReady && !alreadyPrompted && !isAutomatedWebDriver) {
+        sessionStorage.setItem('audioscribe-voice-prompted', '1');
+        setVoiceSetupOpen(true);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   useEffect(() => {
     attachNativeAudioSession(playerController);
     void refreshBooks();
+    void refreshModelStatuses();
 
-    const unsubPlayer = playerController.subscribe(snap => {
-      setIsAudioPlaying(snap.isPlaying);
+    const unsubModel = workerClient.onModelProgress((modelId, progress, statusText) => {
+      setModelStatuses(prev => ({
+        ...prev,
+        [modelId]: {
+          modelId,
+          state: progress >= 100 ? 'ready' : 'downloading',
+          progress,
+          loadedInMemory: progress >= 100,
+          statusText
+        }
+      }));
     });
 
     const unsubJob = workerClient.onJobUpdate((job, book) => {
@@ -103,11 +134,34 @@ export const App: React.FC = () => {
     });
 
     return () => {
-      unsubPlayer();
+      unsubModel();
       unsubJob();
       unsubChunk();
     };
   }, []);
+
+  const handleDownloadModel = async (modelId: string) => {
+    setModelStatuses(prev => ({
+      ...prev,
+      [modelId]: {
+        modelId,
+        state: 'downloading',
+        progress: 2,
+        loadedInMemory: false,
+        statusText: 'Starting...'
+      }
+    }));
+    const updated = await workerClient.preloadModel(modelId);
+    const map: Record<string, ModelStatus> = {};
+    for (const s of updated) map[s.modelId] = s;
+    setModelStatuses(map);
+  };
+
+  const handleDownloadSelectedModels = async (ids: string[]) => {
+    for (const id of ids) {
+      await handleDownloadModel(id);
+    }
+  };
 
   const handleImportSubmit = async (sub: ImportSubmission) => {
     const bookId = `book-${Date.now()}`;
@@ -130,12 +184,13 @@ export const App: React.FC = () => {
     await refreshBooks();
 
     if (sub.inspectFirst) {
-      switchTabSmoothly('prep');
+      switchTab('prep');
     } else {
-      switchTabSmoothly('processing');
+      switchTab('processing');
       void workerClient
         .runJob(job.id)
         .then(completedBook => {
+          void refreshModelStatuses();
           if (sub.synthesisMode === 'full' && completedBook.isFullyGenerated) {
             setSelectedBook(completedBook);
             void playerController.loadBook(completedBook, false);
@@ -173,10 +228,13 @@ export const App: React.FC = () => {
     await storage.saveJob(job);
     setSelectedBook(book);
     setActiveJob(job);
-    switchTabSmoothly('processing');
-    void workerClient.runJob(job.id).catch(err => {
-      console.error('[App] Resume job failed:', err);
-    });
+    switchTab('processing');
+    void workerClient
+      .runJob(job.id)
+      .then(() => void refreshModelStatuses())
+      .catch(err => {
+        console.error('[App] Resume job failed:', err);
+      });
   };
 
   const handleDeleteBook = async (bookId: string) => {
@@ -190,36 +248,34 @@ export const App: React.FC = () => {
     await refreshBooks();
   };
 
-  const isEnergized = isAudioPlaying || activeJob?.status === 'running';
-
   return (
-    <div className="relative min-h-screen flex flex-col md:flex-row">
-      <AmbientField isEnergized={isEnergized} />
-
+    <div className="min-h-screen flex flex-col md:flex-row">
       <Navigation
         activeTab={activeTab}
-        onSelectTab={switchTabSmoothly}
+        onSelectTab={switchTab}
         onOpenImport={() => setImportOpen(true)}
         hasActiveJob={activeJob?.status === 'running'}
         hasPlayableBook={Boolean(selectedBook?.isReadyForPlayback)}
       />
 
-      <main className="relative z-10 flex-1 md:pl-64 px-4 sm:px-8 py-6 sm:py-10 pb-32 md:pb-24">
+      <main className="flex-1 md:pl-60 px-4 sm:px-8 py-5 sm:py-8 pb-28 md:pb-20">
         <div key={activeTab} className="animate-view-enter">
           {activeTab === 'library' && (
             <LibraryView
               books={books}
+              modelStatuses={modelStatuses}
               synthesisMode={synthesisMode}
               onChangeSynthesisMode={setSynthesisMode}
+              onOpenVoiceSetup={() => setVoiceSetupOpen(true)}
               onOpenImport={() => setImportOpen(true)}
               onListenBook={book => {
                 setSelectedBook(book);
                 void playerController.loadBook(book, false);
-                switchTabSmoothly('player');
+                switchTab('player');
               }}
               onPrepBook={book => {
                 setSelectedBook(book);
-                switchTabSmoothly('prep');
+                switchTab('prep');
               }}
               onResumeBook={book => void handleStartOrResumeSynthesis(book)}
               onDeleteBook={id => void handleDeleteBook(id)}
@@ -250,26 +306,35 @@ export const App: React.FC = () => {
               onOpenPlayer={book => {
                 setSelectedBook(book);
                 void playerController.loadBook(book, false);
-                switchTabSmoothly('player');
+                switchTab('player');
               }}
             />
           )}
 
           {activeTab === 'player' && <PlayerView book={selectedBook} />}
 
-          {activeTab === 'models' && <ModelsView />}
+          {activeTab === 'models' && (
+            <ModelsView statuses={modelStatuses} onDownloadModel={handleDownloadModel} />
+          )}
         </div>
       </main>
 
       <MiniPlayerDock
         visible={activeTab !== 'player'}
-        onExpandPlayer={() => switchTabSmoothly('player')}
+        onExpandPlayer={() => switchTab('player')}
       />
 
       <ImportModal
         isOpen={importOpen}
         onClose={() => setImportOpen(false)}
         onSubmit={handleImportSubmit}
+      />
+
+      <VoiceSetupModal
+        isOpen={voiceSetupOpen}
+        statuses={modelStatuses}
+        onDownloadSelected={handleDownloadSelectedModels}
+        onClose={() => setVoiceSetupOpen(false)}
       />
     </div>
   );

@@ -8,11 +8,11 @@ interface BookCoverArtProps {
 }
 
 const PALETTES = [
-  { bg1: '#231610', bg2: '#5B2912', accent: '#F28B45', ring: '#FBD3B4' },
-  { bg1: '#101F22', bg2: '#183D42', accent: '#3ECFA5', ring: '#B5F2DF' },
-  { bg1: '#1B1626', bg2: '#352754', accent: '#A484F7', ring: '#DDD2FD' },
-  { bg1: '#221C11', bg2: '#4B3915', accent: '#E8B042', ring: '#FBE5B6' },
-  { bg1: '#1E1419', bg2: '#4A1F31', accent: '#EC6B9E', ring: '#FAD1E1' }
+  { bg1: '#231610', bg2: '#5B2912', accent: '#FF6B2C', ring: '#FBD3B4' },
+  { bg1: '#0F1F22', bg2: '#173E43', accent: '#3ECFA5', ring: '#B5F2DF' },
+  { bg1: '#1A1526', bg2: '#332652', accent: '#A484F7', ring: '#DDD2FD' },
+  { bg1: '#211B11', bg2: '#4A3815', accent: '#E8B042', ring: '#FBE5B6' },
+  { bg1: '#1D1419', bg2: '#481E30', accent: '#EC6B9E', ring: '#FAD1E1' }
 ];
 
 function hashString(s: string): number {
@@ -34,34 +34,32 @@ export const BookCoverArt: React.FC<BookCoverArtProps> = ({
   const pattern = h % 3;
   const hasBn = languages.includes('bn');
   const hasEn = languages.includes('en');
-  const badge = hasBn && hasEn ? 'EN·বাং' : hasBn ? 'বাংলা' : 'ENG';
+  const badge = hasBn && hasEn ? 'EN·বাং' : hasBn ? 'বাংলা' : 'EN';
 
   const dims =
     size === 'sm'
-      ? 'w-11 h-14 rounded-lg'
+      ? 'w-11 h-14 rounded-xl'
       : size === 'lg'
-      ? 'w-24 h-32 rounded-xl'
-      : 'w-16 h-[84px] rounded-xl';
+      ? 'w-24 h-32 rounded-2xl'
+      : 'w-14 h-[74px] rounded-xl';
 
   return (
     <div
-      className={`book-jacket relative shrink-0 ${dims} overflow-hidden shadow-lg select-none`}
+      className={`relative shrink-0 ${dims} overflow-hidden shadow-md select-none`}
       style={{
         background: `linear-gradient(145deg, ${pal.bg1} 0%, ${pal.bg2} 100%)`,
-        border: '1px solid rgba(255,255,255,0.14)'
+        border: '1px solid rgba(255,255,255,0.12)'
       }}
       aria-hidden="true"
     >
-      {/* Tactile hardcover spine crease */}
       <div
-        className="absolute inset-y-0 left-0 w-2 z-10"
+        className="absolute inset-y-0 left-0 w-1.5 z-10"
         style={{
           background:
-            'linear-gradient(90deg, rgba(255,255,255,0.18), rgba(0,0,0,0.35) 60%, transparent)'
+            'linear-gradient(90deg, rgba(255,255,255,0.18), rgba(0,0,0,0.32) 65%, transparent)'
         }}
       />
 
-      {/* Generative scientific/acoustic vector motif */}
       <svg
         viewBox="0 0 80 108"
         className="absolute inset-0 w-full h-full opacity-80"
@@ -69,29 +67,20 @@ export const BookCoverArt: React.FC<BookCoverArtProps> = ({
       >
         {pattern === 0 && (
           <>
-            <circle cx="46" cy="44" r="24" stroke={pal.accent} strokeWidth="1.2" opacity="0.7" />
-            <circle cx="46" cy="44" r="14" stroke={pal.ring} strokeWidth="0.9" opacity="0.45" />
-            <ellipse
-              cx="46"
-              cy="44"
-              rx="28"
-              ry="10"
-              transform="rotate(-28 46 44)"
-              stroke={pal.accent}
-              strokeWidth="1.1"
-            />
+            <circle cx="45" cy="42" r="22" stroke={pal.accent} strokeWidth="1.3" opacity="0.75" />
+            <circle cx="45" cy="42" r="12" stroke={pal.ring} strokeWidth="1" opacity="0.45" />
           </>
         )}
         {pattern === 1 && (
           <>
             <path
-              d="M10 62 C 24 34, 38 82, 52 46 S 70 64, 78 44"
+              d="M12 58 C 26 34, 40 76, 54 44 S 70 60, 76 42"
               stroke={pal.accent}
-              strokeWidth="1.6"
+              strokeWidth="1.7"
               strokeLinecap="round"
             />
             <path
-              d="M10 48 C 26 24, 42 68, 58 34 S 72 52, 78 32"
+              d="M12 44 C 28 24, 44 64, 58 34 S 72 50, 76 32"
               stroke={pal.ring}
               strokeWidth="1"
               opacity="0.5"
@@ -101,27 +90,26 @@ export const BookCoverArt: React.FC<BookCoverArtProps> = ({
         {pattern === 2 && (
           <>
             <rect
-              x="22"
-              y="22"
-              width="38"
-              height="38"
-              rx="6"
-              transform="rotate(15 41 41)"
+              x="24"
+              y="24"
+              width="34"
+              height="34"
+              rx="7"
+              transform="rotate(14 41 41)"
               stroke={pal.accent}
-              strokeWidth="1.2"
+              strokeWidth="1.3"
             />
-            <circle cx="41" cy="41" r="9" fill={pal.accent} opacity="0.32" />
+            <circle cx="41" cy="41" r="8" fill={pal.accent} opacity="0.35" />
           </>
         )}
       </svg>
 
-      {/* Edition Foil Stamp */}
-      <div className="absolute bottom-1.5 left-2.5 right-1.5 flex items-center justify-between">
+      <div className="absolute bottom-1.5 left-2 right-1.5 flex items-center">
         <span
-          className="text-[8px] font-mono font-semibold tracking-wider px-1 py-0.5 rounded"
+          className="text-[9px] font-semibold tracking-tight px-1.5 py-0.5 rounded-md"
           style={{
             color: pal.ring,
-            backgroundColor: 'rgba(0,0,0,0.38)'
+            backgroundColor: 'rgba(0,0,0,0.42)'
           }}
         >
           {badge}

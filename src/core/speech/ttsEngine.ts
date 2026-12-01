@@ -149,6 +149,8 @@ export class BilingualNeuralTTSEngine implements TTSBackend {
     cb?: (progress: number, statusText: string) => void
   ) {
     const fileTotals = new Map<string, { loaded: number; total: number }>();
+    let lastEmit = 0;
+    let lastPct = -1;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return (info: any) => {
       if (!info) return;
@@ -164,7 +166,15 @@ export class BilingualNeuralTTSEngine implements TTSBackend {
           totalSum += item.total;
         }
         const pct = totalSum > 0 ? Math.min(99, Math.round((loadedSum / totalSum) * 100)) : Math.round(info.progress || 0);
-        const text = `Downloading ${info.file.split('/').pop()} (${pct}%)`;
+        const now = performance.now();
+        if (pct === lastPct || (now - lastEmit < 250 && pct < 99)) {
+          return;
+        }
+        lastEmit = now;
+        lastPct = pct;
+        const mbDone = (loadedSum / (1024 * 1024)).toFixed(0);
+        const mbTotal = (totalSum / (1024 * 1024)).toFixed(0);
+        const text = totalSum > 1_000_000 ? `${mbDone} / ${mbTotal} MB` : `${pct}%`;
         this.progressState.set(modelId, {
           modelId,
           state: 'downloading',
@@ -174,8 +184,10 @@ export class BilingualNeuralTTSEngine implements TTSBackend {
         });
         cb?.(pct, text);
       } else if (info.status === 'initiate' && info.file) {
-        const text = `Initializing ${info.file.split('/').pop()}...`;
-        cb?.(this.progressState.get(modelId)?.progress || 5, text);
+        const now = performance.now();
+        if (now - lastEmit < 250) return;
+        lastEmit = now;
+        cb?.(this.progressState.get(modelId)?.progress || 2, 'Connecting...');
       }
     };
   }

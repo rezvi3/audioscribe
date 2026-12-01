@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FileUp, FileText, Sparkles, Volume2, X, Loader2 } from 'lucide-react';
+import { FileUp, Loader2, Volume2, X } from 'lucide-react';
 import {
   DocumentCategory,
   LanguageMode,
@@ -34,13 +34,10 @@ interface ImportModalProps {
 export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, onSubmit }) => {
   const [tab, setTab] = useState<'pdf' | 'text'>('pdf');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [dragOver, setDragOver] = useState(false);
   const [rawText, setRawText] = useState('');
   const [title, setTitle] = useState('');
-  const [author, setAuthor] = useState('');
-  const [category] = useState<DocumentCategory>('book');
   const [languageMode, setLanguageMode] = useState<LanguageMode>('auto');
-  const [mathMode, setMathMode] = useState<MathReadingMode>('natural');
+  const [mathMode] = useState<MathReadingMode>('natural');
   const [englishVoiceId, setEnglishVoiceId] = useState('af_heart');
   const [synthesisMode, setSynthesisMode] = useState<SynthesisPlaybackMode>('full');
   const [inspectFirst, setInspectFirst] = useState(false);
@@ -52,7 +49,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, onSub
 
   const englishVoices = getVoicesForLanguage('en');
 
-  const applyPickedFile = (f: File | null) => {
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0] || null;
     setSelectedFile(f);
     setError(null);
     if (f && !title) {
@@ -60,26 +58,15 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, onSub
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    applyPickedFile(e.target.files?.[0] || null);
-  };
-
-  const handleDrop = (e: React.DragEvent<HTMLLabelElement>) => {
-    e.preventDefault();
-    setDragOver(false);
-    const f = e.dataTransfer.files?.[0];
-    if (f) applyPickedFile(f);
-  };
-
   const handleAuditionVoice = async () => {
     setPreviewing(true);
     setError(null);
     try {
-      const sample =
-        languageMode === 'bn'
-          ? 'অডিওস্ক্রাইব আপনার বাংলা বই এবং গবেষণাপত্রকে স্পষ্ট কণ্ঠে পড়ে শোনায়।'
-          : 'AudioScribe converts academic textbooks and research papers into natural neural audiobooks.';
       const lang = languageMode === 'bn' ? 'bn' : 'en';
+      const sample =
+        lang === 'bn'
+          ? 'অডিওস্ক্রাইব আপনার বইকে স্পষ্ট কণ্ঠে পড়ে শোনায়।'
+          : 'AudioScribe turns your PDFs into clear, natural audiobooks.';
       const vId = lang === 'bn' ? 'bn_mms' : englishVoiceId;
       const res = await workerClient.previewVoice(sample, lang, vId);
       const url = URL.createObjectURL(new Blob([res.wavBuffer], { type: 'audio/wav' }));
@@ -100,7 +87,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, onSub
     try {
       if (tab === 'pdf') {
         if (!selectedFile) {
-          throw new Error('Please choose or drop a PDF file to import.');
+          throw new Error('Please choose a PDF file.');
         }
         const buf = await selectedFile.arrayBuffer();
         await onSubmit({
@@ -108,8 +95,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, onSub
           pdfBytes: new Uint8Array(buf),
           fileName: selectedFile.name,
           title: title.trim() || undefined,
-          author: author.trim() || undefined,
-          category,
+          category: 'book',
           languageMode,
           mathMode,
           englishVoiceId,
@@ -119,15 +105,14 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, onSub
         });
       } else {
         if (rawText.trim().length < 10) {
-          throw new Error('Please enter at least one sentence of English or বাংলা text.');
+          throw new Error('Please enter at least one sentence.');
         }
         await onSubmit({
           mode: 'text',
           rawText: rawText.trim(),
           fileName: 'notes.txt',
-          title: title.trim() || 'Study Notes',
-          author: author.trim() || 'Local Author',
-          category,
+          title: title.trim() || 'Notes',
+          category: 'book',
           languageMode,
           mathMode,
           englishVoiceId,
@@ -145,75 +130,51 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, onSub
   };
 
   return (
-    <div className="animate-modal-backdrop fixed inset-0 z-50 bg-black/65 backdrop-blur-md flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
       <div
-        className="animate-modal-pop studio-card max-w-2xl w-full max-h-[92vh] overflow-y-auto shadow-2xl"
-        style={{ background: 'var(--bg-elevated)' }}
+        className="animate-modal-pop studio-card w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl"
+        style={{ backgroundColor: 'var(--bg-elevated)' }}
       >
         <div
-          className="flex items-center justify-between px-6 py-5 border-b"
+          className="flex items-center justify-between px-5 py-4 border-b"
           style={{ borderColor: 'var(--border)' }}
         >
-          <div>
-            <p className="text-[11px] font-mono uppercase tracking-widest text-[var(--accent)]">
-              Studio Ingestion
-            </p>
-            <h2 className="font-display text-2xl sm:text-3xl text-[var(--text)] mt-0.5">
-              Import Document to <em>Living Audio</em>
-            </h2>
-          </div>
+          <h2 className="text-base font-semibold text-[var(--text)]">New Audiobook</h2>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-xl btn-ghost-studio text-[var(--text-muted)] hover:text-[var(--text)]"
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text)]"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
-          {/* Source Mode Switcher */}
-          <div className="grid grid-cols-2 gap-2 p-1 rounded-xl studio-surface-2">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {/* Upload PDF vs Paste Text */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl studio-surface-2">
             <button
               type="button"
               onClick={() => setTab('pdf')}
-              className={`flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-medium transition-all ${
-                tab === 'pdf'
-                  ? 'btn-accent shadow-sm'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+              className={`h-9 rounded-lg text-xs font-medium transition ${
+                tab === 'pdf' ? 'btn-accent' : 'text-[var(--text-muted)]'
               }`}
             >
-              <FileUp className="w-4 h-4" />
-              PDF Textbook / Paper
+              PDF File
             </button>
             <button
               type="button"
               data-testid="import-tab-text"
               onClick={() => setTab('text')}
-              className={`flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-medium transition-all ${
-                tab === 'text'
-                  ? 'btn-accent shadow-sm'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+              className={`h-9 rounded-lg text-xs font-medium transition ${
+                tab === 'text' ? 'btn-accent' : 'text-[var(--text-muted)]'
               }`}
             >
-              <FileText className="w-4 h-4" />
-              Paste English / বাংলা Text
+              Paste Text
             </button>
           </div>
 
           {tab === 'pdf' ? (
-            <label
-              onDragOver={e => {
-                e.preventDefault();
-                setDragOver(true);
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={handleDrop}
-              className={`block border-2 border-dashed rounded-2xl p-7 text-center cursor-pointer transition-all duration-300 ${
-                dragOver
-                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] scale-[1.01]'
-                  : 'border-[var(--border)] hover:border-[var(--border-hover)] bg-[var(--surface-2)]/50'
-              }`}
-            >
+            <label className="block border border-dashed border-[var(--border)] hover:border-[var(--border-hover)] rounded-2xl p-6 text-center cursor-pointer studio-surface-2 transition">
               <input
                 data-testid="pdf-file-input"
                 type="file"
@@ -221,200 +182,151 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, onSub
                 onChange={handleFileChange}
                 className="hidden"
               />
-              <div className="w-12 h-12 rounded-2xl mx-auto mb-3 flex items-center justify-center bg-[var(--accent-soft)] text-[var(--accent)]">
-                <FileUp className="w-6 h-6" />
-              </div>
+              <FileUp className="w-6 h-6 mx-auto text-[var(--accent)] mb-2" />
               {selectedFile ? (
                 <div>
-                  <div className="font-medium text-[var(--text)]">{selectedFile.name}</div>
-                  <div className="text-xs text-[var(--text-muted)] mt-1">
-                    {(selectedFile.size / 1024).toFixed(1)} KB • Click or drop to replace
+                  <div className="text-sm font-medium text-[var(--text)] truncate">
+                    {selectedFile.name}
+                  </div>
+                  <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                    {(selectedFile.size / 1024).toFixed(0)} KB • Tap to change
                   </div>
                 </div>
               ) : (
                 <div>
-                  <div className="font-medium text-[var(--text)]">
-                    Drop a PDF here or click to browse
-                  </div>
-                  <div className="text-xs text-[var(--text-muted)] mt-1">
-                    Two-column IEEE papers, LaTeX math, English, বাংলা, and bilingual study guides
+                  <div className="text-sm font-medium text-[var(--text)]">Choose PDF</div>
+                  <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                    English, বাংলা, or mixed bilingual
                   </div>
                 </div>
               )}
             </label>
           ) : (
-            <div>
-              <label className="block text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
-                Document Text (English, বাংলা, or Mixed Bilingual)
-              </label>
-              <textarea
-                data-testid="raw-text-input"
-                rows={5}
-                value={rawText}
-                onChange={e => setRawText(e.target.value)}
-                placeholder="CHAPTER 1: Minimal Action&#10;Einstein showed E = mc^2.&#10;&#10;অধ্যায় ২: সংরক্ষণ সূত্র&#10;শক্তির সংরক্ষণশীলতা পদার্থবিজ্ঞানের মূল ভিত্তি।"
-                className="w-full rounded-xl studio-input px-3.5 py-2.5 text-sm"
-              />
-            </div>
+            <textarea
+              data-testid="raw-text-input"
+              rows={4}
+              value={rawText}
+              onChange={e => setRawText(e.target.value)}
+              placeholder="Paste English or বাংলা text here..."
+              className="w-full rounded-xl studio-input p-3 text-sm"
+            />
           )}
 
-          {/* Metadata Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                Book Title
-              </label>
-              <input
-                data-testid="import-title-input"
-                type="text"
-                value={title}
-                onChange={e => setTitle(e.target.value)}
-                placeholder="Auto-detected from document"
-                className="w-full rounded-xl studio-input px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                Author / Course
-              </label>
-              <input
-                type="text"
-                value={author}
-                onChange={e => setAuthor(e.target.value)}
-                placeholder="Optional author name"
-                className="w-full rounded-xl studio-input px-3 py-2 text-sm"
-              />
-            </div>
+          {/* Optional Title */}
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              Title
+            </label>
+            <input
+              data-testid="import-title-input"
+              type="text"
+              value={title}
+              onChange={e => setTitle(e.target.value)}
+              placeholder="Auto-detected"
+              className="w-full h-10 rounded-xl studio-input px-3 text-sm"
+            />
           </div>
 
-          {/* Language, Voice & Math Options */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {/* Language & Voice */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                Language Routing
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                Language
               </label>
               <select
                 value={languageMode}
                 onChange={e => setLanguageMode(e.target.value as LanguageMode)}
-                className="w-full rounded-xl studio-input px-3 py-2 text-sm"
+                className="w-full h-10 rounded-xl studio-input px-3 text-sm"
               >
-                <option value="auto">Auto (Bilingual EN + বাংলা)</option>
-                <option value="en">English Only (Kokoro-82M)</option>
-                <option value="bn">বাংলা Only (MMS-TTS)</option>
+                <option value="auto">Auto (EN + বাংলা)</option>
+                <option value="en">English</option>
+                <option value="bn">বাংলা</option>
               </select>
             </div>
 
             <div>
-              <label className="block text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                English Voice
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                Voice
               </label>
-              <select
-                value={englishVoiceId}
-                onChange={e => setEnglishVoiceId(e.target.value)}
-                className="w-full rounded-xl studio-input px-3 py-2 text-sm"
-              >
-                {englishVoices.map(v => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                Math Style
-              </label>
-              <select
-                value={mathMode}
-                onChange={e => setMathMode(e.target.value as MathReadingMode)}
-                className="w-full rounded-xl studio-input px-3 py-2 text-sm"
-              >
-                <option value="natural">Natural ("a over b")</option>
-                <option value="symbolic">Symbolic ("fraction a divided by b")</option>
-              </select>
+              <div className="flex gap-2">
+                <select
+                  value={englishVoiceId}
+                  onChange={e => setEnglishVoiceId(e.target.value)}
+                  disabled={languageMode === 'bn'}
+                  className="flex-1 h-10 rounded-xl studio-input px-3 text-sm disabled:opacity-60"
+                >
+                  {languageMode === 'bn' ? (
+                    <option>প্রজ্ঞা (বাংলা)</option>
+                  ) : (
+                    englishVoices.map(v => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}
+                      </option>
+                    ))
+                  )}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => void handleAuditionVoice()}
+                  disabled={previewing}
+                  title="Preview voice"
+                  className="w-10 h-10 rounded-xl btn-ghost-studio flex items-center justify-center shrink-0"
+                >
+                  {previewing ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" />
+                  ) : (
+                    <Volume2 className="w-4 h-4 text-[var(--accent)]" />
+                  )}
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* Synthesis Compilation Strategy Selector */}
-          <div className="space-y-1.5">
-            <label className="block text-xs font-mono uppercase tracking-wider text-[var(--text-muted)]">
-              Compilation &amp; Playback Mode
+          {/* Playback Mode */}
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              Playback Mode
             </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 data-testid="mode-full-btn"
                 onClick={() => setSynthesisMode('full')}
-                className={`text-left p-3 rounded-xl border transition-all ${
+                className={`p-2.5 rounded-xl border text-left transition ${
                   synthesisMode === 'full'
                     ? 'border-[var(--border-hover)] bg-[var(--accent-soft)]'
-                    : 'studio-surface-2 opacity-75 hover:opacity-100'
+                    : 'studio-surface-2 opacity-75'
                 }`}
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[var(--text)]">
-                    Full Compile Then Play
-                  </span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--accent)] text-white">
-                    Zero Buffering
-                  </span>
-                </div>
-                <p className="text-[11px] text-[var(--text-muted)] mt-1">
-                  Synthesizes 100% of all segments first so playback never pauses mid-chapter.
-                </p>
+                <div className="text-xs font-semibold text-[var(--text)]">Full Compile</div>
+                <div className="text-[11px] text-[var(--text-muted)]">No mid-book pauses</div>
               </button>
 
               <button
                 type="button"
                 data-testid="mode-progressive-btn"
                 onClick={() => setSynthesisMode('progressive')}
-                className={`text-left p-3 rounded-xl border transition-all ${
+                className={`p-2.5 rounded-xl border text-left transition ${
                   synthesisMode === 'progressive'
                     ? 'border-[var(--border-hover)] bg-[var(--accent-soft)]'
-                    : 'studio-surface-2 opacity-75 hover:opacity-100'
+                    : 'studio-surface-2 opacity-75'
                 }`}
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[var(--text)]">
-                    Progressive Stream
-                  </span>
-                  <span className="text-[10px] font-mono text-[var(--text-muted)]">
-                    Chunk #1 Early
-                  </span>
-                </div>
-                <p className="text-[11px] text-[var(--text-muted)] mt-1">
-                  Lets you start listening as soon as Chunk #1 is ready while the rest compiles.
-                </p>
+                <div className="text-xs font-semibold text-[var(--text)]">Stream Early</div>
+                <div className="text-[11px] text-[var(--text-muted)]">Play while creating</div>
               </button>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <label className="flex items-center gap-2 text-sm text-[var(--text-secondary)] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={inspectFirst}
-                onChange={e => setInspectFirst(e.target.checked)}
-                className="rounded accent-[var(--accent)]"
-              />
-              Review &amp; edit chapters/equations in Prep Studio first
-            </label>
-
-            <button
-              type="button"
-              onClick={handleAuditionVoice}
-              disabled={previewing}
-              className="inline-flex items-center gap-1.5 text-xs font-medium px-3.5 py-2 rounded-xl btn-ghost-studio"
-            >
-              {previewing ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
-              ) : (
-                <Volume2 className="w-3.5 h-3.5 text-[var(--accent)]" />
-              )}
-              Audition Neural Voice
-            </button>
-          </div>
+          <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer pt-0.5">
+            <input
+              type="checkbox"
+              checked={inspectFirst}
+              onChange={e => setInspectFirst(e.target.checked)}
+              className="w-4 h-4 rounded accent-[var(--accent)]"
+            />
+            Edit text &amp; chapters before creating audio
+          </label>
 
           {error && (
             <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-400">
@@ -423,13 +335,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, onSub
           )}
 
           <div
-            className="flex items-center justify-end gap-3 pt-4 border-t"
+            className="flex items-center justify-end gap-2.5 pt-3 border-t"
             style={{ borderColor: 'var(--border)' }}
           >
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-sm font-medium btn-ghost-studio"
+              className="h-10 px-4 rounded-xl text-xs btn-ghost-studio"
             >
               Cancel
             </button>
@@ -437,14 +349,10 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, onSub
               data-testid="import-submit-btn"
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl btn-accent text-sm font-medium disabled:opacity-60"
+              className="h-10 px-5 rounded-xl btn-accent inline-flex items-center gap-2 text-xs disabled:opacity-60"
             >
-              {submitting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Sparkles className="w-4 h-4" />
-              )}
-              {inspectFirst ? 'Extract & Open Prep Studio' : 'Generate Neural Audiobook'}
+              {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+              {inspectFirst ? 'Review Text' : 'Create Audiobook'}
             </button>
           </div>
         </form>

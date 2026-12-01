@@ -117,7 +117,10 @@ async function runBrowserE2E() {
   });
 
   try {
-    const context = await browser.newContext({ acceptDownloads: true });
+    const context = await browser.newContext({
+      acceptDownloads: true,
+      serviceWorkers: 'block'
+    });
 
     // Redirect HuggingFace model requests to our local streaming HTTP mirror
     await context.route('https://huggingface.co/**', async route => {
@@ -134,6 +137,14 @@ async function runBrowserE2E() {
               Location: `${url}/__models/${repoId}/${subPath}`,
               'Access-Control-Allow-Origin': '*'
             }
+          });
+          return;
+        }
+        if (fs.existsSync(path.join(cacheDir, repoId))) {
+          await route.fulfill({
+            status: 404,
+            headers: { 'Access-Control-Allow-Origin': '*' },
+            body: 'Not Found'
           });
           return;
         }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { FastForward, Maximize2, Pause, Play, Rewind } from 'lucide-react';
+import { Pause, Play } from 'lucide-react';
 import { PlayerSnapshot, playerController } from '../core/audio/player';
 import { BookCoverArt } from './BookCoverArt';
 
@@ -23,9 +23,11 @@ export const MiniPlayerDock: React.FC<MiniPlayerDockProps> = ({ visible, onExpan
       : 0;
 
   return (
-    <div className="fixed bottom-16 md:bottom-5 left-3 right-3 md:left-72 md:right-8 z-40 pointer-events-none flex justify-center">
-      <div className="pointer-events-auto animate-dock-rise w-full max-w-3xl studio-card shadow-2xl px-4 py-3 border border-[var(--border-hover)]">
-        {/* Progress hairline */}
+    <div className="fixed bottom-16 md:bottom-4 left-3 right-3 md:left-64 md:right-6 z-40 pointer-events-none flex justify-center">
+      <div
+        className="pointer-events-auto studio-card w-full max-w-2xl px-3.5 py-2.5 shadow-xl overflow-hidden"
+        style={{ backgroundColor: 'var(--bg-elevated)' }}
+      >
         <div className="absolute top-0 inset-x-0 h-[2px] bg-[var(--surface-2)]">
           <div
             className="h-full bg-[var(--accent)] transition-all duration-200"
@@ -35,8 +37,9 @@ export const MiniPlayerDock: React.FC<MiniPlayerDockProps> = ({ visible, onExpan
 
         <div className="flex items-center justify-between gap-3">
           <button
+            type="button"
             onClick={onExpandPlayer}
-            className="flex items-center gap-3 min-w-0 text-left group"
+            className="flex items-center gap-3 min-w-0 flex-1 text-left"
           >
             <BookCoverArt
               title={snap.book.title}
@@ -44,68 +47,23 @@ export const MiniPlayerDock: React.FC<MiniPlayerDockProps> = ({ visible, onExpan
               size="sm"
             />
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                {snap.isPlaying && (
-                  <span className="inline-flex items-end gap-0.5 h-3" aria-hidden="true">
-                    <span className="w-0.5 h-3 bg-[var(--accent)] eq-bar" />
-                    <span
-                      className="w-0.5 h-3 bg-[var(--accent)] eq-bar"
-                      style={{ animationDelay: '0.2s' }}
-                    />
-                    <span
-                      className="w-0.5 h-3 bg-[var(--accent)] eq-bar"
-                      style={{ animationDelay: '0.4s' }}
-                    />
-                  </span>
-                )}
-                <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--accent)] truncate">
-                  {snap.currentChapter?.title || 'Now Playing'}
-                </span>
-              </div>
-              <div className="text-sm font-medium text-[var(--text)] truncate group-hover:underline">
+              <div className="text-sm font-medium text-[var(--text)] truncate">
                 {snap.book.title}
+              </div>
+              <div className="text-xs text-[var(--text-muted)] truncate">
+                {snap.currentChapter?.title || 'Tap to open player'}
               </div>
             </div>
           </button>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => void playerController.seekRelative(-15)}
-              className="hidden sm:flex p-2 rounded-full btn-ghost-studio"
-              title="Rewind 15s"
-            >
-              <Rewind className="w-3.5 h-3.5" />
-            </button>
-
-            <button
-              onClick={() => void playerController.togglePlayPause()}
-              className="w-10 h-10 rounded-full btn-accent flex items-center justify-center"
-              aria-label={snap.isPlaying ? 'Pause' : 'Play'}
-            >
-              {snap.isPlaying ? (
-                <Pause className="w-4 h-4" />
-              ) : (
-                <Play className="w-4 h-4 ml-0.5" />
-              )}
-            </button>
-
-            <button
-              onClick={() => void playerController.seekRelative(15)}
-              className="hidden sm:flex p-2 rounded-full btn-ghost-studio"
-              title="Forward 15s"
-            >
-              <FastForward className="w-3.5 h-3.5" />
-            </button>
-
-            <button
-              onClick={onExpandPlayer}
-              className="p-2 rounded-xl btn-ghost-studio text-xs font-medium inline-flex items-center gap-1.5"
-              title="Open Full Studio Player"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Studio</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => void playerController.togglePlayPause()}
+            className="w-10 h-10 rounded-full btn-accent flex items-center justify-center shrink-0"
+            aria-label={snap.isPlaying ? 'Pause' : 'Play'}
+          >
+            {snap.isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+          </button>
         </div>
       </div>
     </div>

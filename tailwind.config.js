@@ -23,9 +23,8 @@ export default {
         }
       },
       fontFamily: {
-        serif: ['"Newsreader"', '"Noto Serif Bengali"', 'Georgia', 'serif'],
-        sans: ['"Inter"', '"Noto Sans Bengali"', 'system-ui', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'monospace']
+        sans: ['"Plus Jakarta Sans"', '"Noto Sans Bengali"', 'system-ui', '-apple-system', 'sans-serif'],
+        mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
       }
     }
   },
